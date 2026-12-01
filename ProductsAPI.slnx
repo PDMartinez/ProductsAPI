@@ -1,4 +1,12 @@
 <Solution>
-  <Project Path="ProductsAPI.Domain/ProductsAPI.Domain.csproj" />
-  <Project Path="ProductsAPI/ProductsAPI.Api.csproj" />
+  <Folder Name="/Elementos de la solución/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="ProductsAPI.Application/ProductsAPI.Application.csproj" Id="db1da1ce-3a8c-43e5-933d-81e0d519f197" />
+    <Project Path="ProductsAPI.Domain/ProductsAPI.Domain.csproj" />
+    <Project Path="ProductsAPI.Infrastructure/ProductsAPI.Infrastructure.csproj" Id="1c200042-9de8-4a32-8a53-4956d828836e" />
+    <Project Path="ProductsAPI/ProductsAPI.Api.csproj" />
+  </Folder>
 </Solution>
