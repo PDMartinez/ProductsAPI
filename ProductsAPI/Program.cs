@@ -1,3 +1,5 @@
+using ProductsAPI.Domain;
+using ProductsAPI.Domain.Products;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -32,6 +34,37 @@ app.MapGet("/weatherforecast", () =>
     return forecast;
 })
 .WithName("GetWeatherForecast");
+
+
+app.MapGet("/test-product-invalid", () =>
+{
+    try
+    {
+        Product product = Product.Create(
+            "Teclado mecánico",
+            "Teclado RGB",
+            -100m,
+            20,
+            DateTime.UtcNow
+        );
+
+        // Todavía está en memoria.
+        //IproductRepository.Add(product);
+
+        // Aquí se persiste en PostgreSQL.
+        //await _unitOfWork.SaveChangesAsync(ct);
+
+        return Results.Ok(product);
+    }
+    catch (DomainException ex)
+    {
+        return Results.BadRequest(new
+        {
+            Error = ex.Message
+        });
+    }
+});
+
 
 app.Run();
 
