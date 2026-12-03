@@ -1,74 +1,43 @@
-using ProductsAPI.Domain;
-using ProductsAPI.Domain.Products;
+
+// 1. Los using: importar espacios de nombres
+using System.Text.Json.Serialization;
+using ProductsAPI.Api.Endpoints;
+using ProductsAPI.Api.ExceptionHandling;
+using ProductsAPI.Application;
+using ProductsAPI.Infrastructure;
+using Scalar.AspNetCore;
+
+// 2. Crear el Builder
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-// Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+// 3. Configuración de JSON
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
+// 4. Configuración de OpenAPI y manejo de errores
+builder.Services.AddOpenApi();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+// 5. Composition Root
+builder.Services.AddApplication();
+builder.Services.AddInfrastructure(builder.Configuration);
+
+// 6. Construir la aplicación
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+// 7. Configurar el manejo global de excepciones
+app.UseExceptionHandler();
+
+// 8. Configuración del entorno de desarrollo
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
+    app.MapScalarApiReference();
 }
 
-app.UseHttpsRedirection();
+// 9. Registrar los endpoints
+app.MapProductsEndpoints();
 
-var summaries = new[]
-{
-    "Freezing", "Bracing", "Chilly", "Cool", "Mild", "Warm", "Balmy", "Hot", "Sweltering", "Scorching"
-};
-
-app.MapGet("/weatherforecast", () =>
-{
-    var forecast = Enumerable.Range(1, 5).Select(index =>
-        new WeatherForecast
-        (
-            DateOnly.FromDateTime(DateTime.Now.AddDays(index)),
-            Random.Shared.Next(-20, 55),
-            summaries[Random.Shared.Next(summaries.Length)]
-        ))
-        .ToArray();
-    return forecast;
-})
-.WithName("GetWeatherForecast");
-
-
-app.MapGet("/test-product-invalid", () =>
-{
-    try
-    {
-        Product product = Product.Create(
-            "Teclado mecánico",
-            "Teclado RGB",
-            -100m,
-            20,
-            DateTime.UtcNow
-        );
-
-        // Todavía está en memoria.
-        //IproductRepository.Add(product);
-
-        // Aquí se persiste en PostgreSQL.
-        //await _unitOfWork.SaveChangesAsync(ct);
-
-        return Results.Ok(product);
-    }
-    catch (DomainException ex)
-    {
-        return Results.BadRequest(new
-        {
-            Error = ex.Message
-        });
-    }
-});
-
-
+// 10. Iniciar el servidor
 app.Run();
-
-internal record WeatherForecast(DateOnly Date, int TemperatureC, string? Summary)
-{
-    public int TemperatureF => 32 + (int)(TemperatureC / 0.5556);
-}
