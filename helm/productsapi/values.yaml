@@ -3,7 +3,7 @@ replicaCount: 3
 
 image:
   repository: pedrodanilomartinezsilva/productsapi
-  tag: "1.0"
+  tag: "1.1"
   pullPolicy: IfNotPresent
 
 service:
@@ -55,3 +55,6 @@ securityContext:
       - ALL
   readOnlyRootFilesystem: true
   runAsNonRoot: true
+
+productSettings:
+  minimumStock: 10
