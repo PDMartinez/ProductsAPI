@@ -1,55 +1,75 @@
 
-// 1. Los using: importar espacios de nombres
+using System.Text.Json.Serialization;
 using ProductsAPI.Api.Endpoints;
 using ProductsAPI.Api.ExceptionHandling;
+using ProductsAPI.Api.Logging;
+using ProductsAPI.Api.Middleware;
 using ProductsAPI.Application;
 using ProductsAPI.Application.Products;
 using ProductsAPI.Infrastructure;
 using Scalar.AspNetCore;
-using System.Text.Json.Serialization;
+using Serilog;
 
-// 2. Crear el Builder
-var builder = WebApplication.CreateBuilder(args);
+// Logger de arranque: captura errores antes de que exista el host.
+Log.Logger = SerilogConfiguration.CreateBootstrapLogger();
 
-// 3. Configuración de JSON
-builder.Services.ConfigureHttpJsonOptions(o =>
-    o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
-
-// 4. Configuración de OpenAPI y manejo de errores
-builder.Services.AddOpenApi();
-builder.Services.AddProblemDetails();
-builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
-
-// 5. Composition Root
-//builder.Services.AddApplication();
-//builder.Services.AddInfrastructure(builder.Configuration);
-// 5. Composition Root
-
-// Leer la configuración del stock mínimo
-var minimumStock = builder.Configuration.GetValue<int?>(
-    $"{ProductSettings.SectionName}:{nameof(ProductSettings.MinimumStock)}")
-    ?? ProductSettings.DefaultMinimumStock;
-
-// Registrar Application con la configuración del producto
-builder.Services.AddApplication(new ProductSettings(minimumStock));
-
-builder.Services.AddInfrastructure(builder.Configuration);
-
-// 6. Construir la aplicación
-var app = builder.Build();
-
-// 7. Configurar el manejo global de excepciones
-app.UseExceptionHandler();
-
-// 8. Configuración del entorno de desarrollo
-if (app.Environment.IsDevelopment())
+try
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    var builder = WebApplication.CreateBuilder(args);
+
+    // Serilog reemplaza al proveedor de logging por defecto.
+    builder.Host.UseSerilog((context, _, logger) =>
+        SerilogConfiguration.Configure(
+            logger,
+            context.Configuration,
+            context.HostingEnvironment));
+
+    // Configuración JSON.
+    builder.Services.ConfigureHttpJsonOptions(o =>
+        o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+    // OpenAPI y manejo global de excepciones.
+    builder.Services.AddOpenApi();
+    builder.Services.AddProblemDetails();
+    builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+
+    // Composition Root.
+    var minimumStock = builder.Configuration.GetValue<int?>(
+        $"{ProductSettings.SectionName}:{nameof(ProductSettings.MinimumStock)}")
+        ?? ProductSettings.DefaultMinimumStock;
+
+    builder.Services.AddApplication(new ProductSettings(minimumStock));
+    builder.Services.AddInfrastructure(builder.Configuration);
+
+    var app = builder.Build();
+
+    // El middleware debe ejecutarse antes del manejador de excepciones.
+    app.UseMiddleware<RequestLoggingMiddleware>();
+    app.UseExceptionHandler();
+
+    if (app.Environment.IsDevelopment())
+    {
+        app.MapOpenApi();
+        app.MapScalarApiReference();
+    }
+
+    app.MapProductsEndpoints();
+
+    Log.Information(
+        "Iniciando {Application} en entorno {Environment}",
+        SerilogConfiguration.ApplicationName,
+        app.Environment.EnvironmentName);
+
+    app.Run();
+    return 0;
 }
-
-// 9. Registrar los endpoints
-app.MapProductsEndpoints();
-
-// 10. Iniciar el servidor
-app.Run();
+catch (Exception ex) when (ex is not HostAbortedException)
+{
+    Log.Fatal(ex, "La aplicacion termino inesperadamente durante el arranque");
+    return 1;
+}
+finally
+{
+    // Vacía los buffers de los sinks asíncronos antes de salir.
+    Log.CloseAndFlush();
+}

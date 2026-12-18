@@ -3,7 +3,7 @@ replicaCount: 3
 
 image:
   repository: pedrodanilomartinezsilva/productsapi
-  tag: "1.1"
+  tag: "1.2"
   pullPolicy: IfNotPresent
 
 service:
@@ -58,3 +58,6 @@ securityContext:
 
 productSettings:
   minimumStock: 10
+
+seq:
+  serverUrl: "http://seq.logging.svc.cluster.local:5341"

@@ -14,4 +14,5 @@ data:
   Logging__LogLevel__Default: {{ .Values.configMap.loggingDefault | quote }}
   Logging__LogLevel__Microsoft.AspNetCore: {{ .Values.configMap.loggingMicrosoftAspNetCore | quote }}
   ProductSettings__MinimumStock: {{ .Values.productSettings.minimumStock | quote }}
+  Seq__ServerUrl: {{ .Values.seq.serverUrl | quote }}
 
