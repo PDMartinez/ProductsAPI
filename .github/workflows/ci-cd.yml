@@ -108,6 +108,38 @@ jobs:
             throw 'Falta el secret DB_CONNECTION_STRING del environment local.'
           }
 
+          # Comprobar si el Secret ya existe
+          $existingSecret = kubectl get secret productsapi-secret `
+            --namespace productsapi `
+            --ignore-not-found
+
+          if ($LASTEXITCODE -ne 0) {
+            throw 'No se pudo consultar el Secret de Kubernetes.'
+          }
+
+          # Adoptar el Secret existente para que Helm pueda administrarlo
+          if ($existingSecret) {
+            kubectl label secret productsapi-secret `
+              app.kubernetes.io/managed-by=Helm `
+              --namespace productsapi `
+              --overwrite
+
+            if ($LASTEXITCODE -ne 0) {
+              throw 'No se pudieron actualizar las etiquetas del Secret.'
+            }
+
+            kubectl annotate secret productsapi-secret `
+              meta.helm.sh/release-name=productsapi `
+              meta.helm.sh/release-namespace=productsapi `
+              --namespace productsapi `
+              --overwrite
+
+            if ($LASTEXITCODE -ne 0) {
+              throw 'No se pudieron actualizar las anotaciones del Secret.'
+            }
+          }
+
+          # Desplegar o actualizar ProductsAPI con Helm
           helm upgrade --install productsapi ./helm/productsapi `
             --namespace productsapi `
             --create-namespace `
@@ -120,39 +152,65 @@ jobs:
             --rollback-on-failure `
             --timeout 3m
 
+          if ($LASTEXITCODE -ne 0) {
+            throw 'No se pudo desplegar ProductsAPI mediante Helm.'
+          }
+
       - name: Verify deployment and API
         shell: powershell
         run: |
           $expectedImage = "docker.io/${{ secrets.DOCKERHUB_USERNAME }}/productsapi:${{ needs.ci.outputs.image_tag }}"
 
+          # Verificar release de Helm
           helm status productsapi --namespace productsapi
+
           if ($LASTEXITCODE -ne 0) {
             throw 'El release de Helm no esta disponible.'
           }
 
-          kubectl rollout status deployment/productsapi --namespace productsapi --timeout=120s
+          # Verificar rollout del Deployment
+          kubectl rollout status deployment/productsapi `
+            --namespace productsapi `
+            --timeout=120s
+
           if ($LASTEXITCODE -ne 0) {
             throw 'El Deployment no completo el rollout.'
           }
 
+          # Verificar imagen desplegada
           $actualImage = kubectl get deployment productsapi `
             --namespace productsapi `
             -o jsonpath="{.spec.template.spec.containers[0].image}"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw 'No se pudo consultar la imagen del Deployment.'
+          }
 
           if ($actualImage -ne $expectedImage) {
             throw "Imagen incorrecta. Esperada: $expectedImage. Desplegada: $actualImage"
           }
 
+          # Verificar configuracion del stock minimo
           $minimumStock = kubectl get configmap productsapi-config `
             --namespace productsapi `
             -o jsonpath="{.data.ProductSettings__MinimumStock}"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw 'No se pudo consultar el ConfigMap.'
+          }
 
           if ($minimumStock -ne '10') {
             throw "Stock minimo incorrecto. Esperado: 10. Desplegado: $minimumStock"
           }
 
+          # Mostrar Pods y Services
           kubectl get pods,services --namespace productsapi
 
+          if ($LASTEXITCODE -ne 0) {
+            throw 'No se pudieron consultar los recursos de Kubernetes.'
+          }
+
+          # Prueba HTTP interna de la API
           $smokePod = "productsapi-smoke-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
 
           kubectl run $smokePod `
