@@ -1,4 +1,5 @@
-name: CI-CD BootcampCLTNoviembre
+
+name: CI-CD ProductsAPI
 
 on:
   push:
@@ -14,8 +15,9 @@ concurrency:
 
 jobs:
   ci:
-    name: Build, test and publish
+    name: Build, test and publish ProductsAPI
     runs-on: ubuntu-latest
+
     outputs:
       image_tag: ${{ steps.meta.outputs.tag }}
 
@@ -34,21 +36,21 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Restore
-        run: dotnet restore BootcampCLTNoviembre.slnx
+        run: dotnet restore ProductsAPI.slnx
 
       - name: Build
-        run: dotnet build BootcampCLTNoviembre.slnx --configuration Release --no-restore
+        run: dotnet build ProductsAPI.slnx --configuration Release --no-restore
 
       - name: Test
-        run: dotnet test BootcampCLTNoviembre.slnx --configuration Release --no-build --verbosity normal
+        run: dotnet test ProductsAPI.slnx --configuration Release --no-build --verbosity normal
 
       - name: Setup Helm
         uses: azure/setup-helm@v4
 
       - name: Validate Helm chart
         run: |
-          helm lint helm/bootcamp-api
-          helm template bootcamp-api helm/bootcamp-api --namespace bootcamp > /dev/null
+          helm lint helm/productsapi
+          helm template productsapi helm/productsapi --namespace productsapi > /dev/null
 
       - name: Login to Docker Hub
         uses: docker/login-action@v3
@@ -66,13 +68,13 @@ jobs:
           file: ./Dockerfile
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/bootcamp-clt-api:${{ steps.meta.outputs.tag }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/bootcamp-clt-api:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/productsapi:${{ steps.meta.outputs.tag }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/productsapi:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
   cd:
-    name: Deploy to local Minikube
+    name: Deploy ProductsAPI to Minikube
     needs: ci
     runs-on: [self-hosted, Windows, X64]
     timeout-minutes: 10
@@ -106,13 +108,13 @@ jobs:
             throw 'Falta el secret DB_CONNECTION_STRING del environment local.'
           }
 
-          helm upgrade --install bootcamp-api ./helm/bootcamp-api `
-            --namespace bootcamp `
+          helm upgrade --install productsapi ./helm/productsapi `
+            --namespace productsapi `
             --create-namespace `
-            --set image.repository=docker.io/${{ secrets.DOCKERHUB_USERNAME }}/bootcamp-clt-api `
+            --set image.repository=docker.io/${{ secrets.DOCKERHUB_USERNAME }}/productsapi `
             --set-string image.tag=${{ needs.ci.outputs.image_tag }} `
             --set image.pullPolicy=Always `
-            --set-string configMap.minimumStock=5 `
+            --set-string productSettings.minimumStock=10 `
             --set secret.create=true `
             --set-string "secret.connectionString=$env:DB_CONNECTION_STRING" `
             --rollback-on-failure `
@@ -121,33 +123,40 @@ jobs:
       - name: Verify deployment and API
         shell: powershell
         run: |
-          $expectedImage = "docker.io/${{ secrets.DOCKERHUB_USERNAME }}/bootcamp-clt-api:${{ needs.ci.outputs.image_tag }}"
+          $expectedImage = "docker.io/${{ secrets.DOCKERHUB_USERNAME }}/productsapi:${{ needs.ci.outputs.image_tag }}"
 
-          helm status bootcamp-api --namespace bootcamp
-          if ($LASTEXITCODE -ne 0) { throw 'El release de Helm no esta disponible.' }
+          helm status productsapi --namespace productsapi
+          if ($LASTEXITCODE -ne 0) {
+            throw 'El release de Helm no esta disponible.'
+          }
 
-          kubectl rollout status deployment/bootcamp-api --namespace bootcamp --timeout=120s
-          if ($LASTEXITCODE -ne 0) { throw 'El Deployment no completo el rollout.' }
+          kubectl rollout status deployment/productsapi --namespace productsapi --timeout=120s
+          if ($LASTEXITCODE -ne 0) {
+            throw 'El Deployment no completo el rollout.'
+          }
 
-          $actualImage = kubectl get deployment bootcamp-api `
-            --namespace bootcamp `
-            -o jsonpath="{.spec.template.spec.containers[?(@.name=='api')].image}"
+          $actualImage = kubectl get deployment productsapi `
+            --namespace productsapi `
+            -o jsonpath="{.spec.template.spec.containers[0].image}"
+
           if ($actualImage -ne $expectedImage) {
             throw "Imagen incorrecta. Esperada: $expectedImage. Desplegada: $actualImage"
           }
 
-          $minimumStock = kubectl get configmap bootcamp-api-config `
-            --namespace bootcamp `
+          $minimumStock = kubectl get configmap productsapi-config `
+            --namespace productsapi `
             -o jsonpath="{.data.ProductSettings__MinimumStock}"
-          if ($minimumStock -ne '5') {
-            throw "Stock minimo incorrecto. Esperado: 5. Desplegado: $minimumStock"
+
+          if ($minimumStock -ne '10') {
+            throw "Stock minimo incorrecto. Esperado: 10. Desplegado: $minimumStock"
           }
 
-          kubectl get pods,services --namespace bootcamp
+          kubectl get pods,services --namespace productsapi
 
-          $smokePod = "bootcamp-api-smoke-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $smokePod = "productsapi-smoke-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+
           kubectl run $smokePod `
-            --namespace bootcamp `
+            --namespace productsapi `
             --image=curlimages/curl:8.12.1 `
             --image-pull-policy=IfNotPresent `
             --restart=Never `
@@ -155,7 +164,8 @@ jobs:
             --rm `
             --command -- `
             curl --fail --silent --show-error --retry 10 --retry-delay 2 --max-time 10 `
-              http://bootcamp-api/v1/api/products
+              http://productsapi/v1/api/products
+
           if ($LASTEXITCODE -ne 0) {
             throw 'La prueba HTTP de la API fallo.'
           }
